@@ -104,6 +104,9 @@ export class Renderer {
     this.drawLamp(ctx, scene);
     this.drawPrismAndFan(ctx, scene);
     this.drawInstrumentBase(ctx, scene);
+    this.drawProjectionBeams(ctx, scene);
+    this.drawSpectrum(ctx, scene);
+    this.drawLocks(ctx, scene);
     ctx.restore();
   }
 
@@ -613,6 +616,394 @@ export class Renderer {
     ctx.beginPath();
     ctx.arc(prism.x + size * 0.24, prism.y + size * 0.05, size * 0.6, 0, TAU);
     ctx.fill();
+    ctx.restore();
+  }
+
+  drawProjectionBeams(ctx, scene) {
+    const { mechanism, time } = scene;
+    const { band } = this.layout;
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const ring of this.layout.rings) {
+      const state = mechanism.rings[ring.index];
+      if (!state) continue;
+      const position = mechanism.getLinePosition(ring.index);
+      const x = this.layout.lineX(position);
+      const alignment = mechanism.getAlignment(ring.index);
+      const selected = ring.index === mechanism.selectedIndex;
+      const inside = Boolean(alignment?.inside);
+      const startX = ring.x;
+      const startY = ring.y - ring.r * 0.1;
+      const endX = x;
+      const endY = band.y + band.h * 0.52;
+
+      const pulse = 0.5 + 0.5 * Math.sin(time * 2.4 + ring.index * 1.7);
+      const strength = state.sealed ? 0.24 : inside ? 0.3 : selected ? 0.16 : 0.08;
+      const beam = ctx.createLinearGradient(startX, startY, endX, endY);
+      beam.addColorStop(0, withAlpha(state.color, strength * 0.2));
+      beam.addColorStop(0.55, withAlpha(state.color, strength * (0.65 + pulse * 0.15)));
+      beam.addColorStop(1, withAlpha(state.glow, inside ? 0.65 : strength * 0.8));
+
+      ctx.strokeStyle = beam;
+      ctx.lineWidth = (inside ? 4.5 : selected ? 2.6 : 1.6) + pulse * 0.5;
+      ctx.shadowColor = withAlpha(state.glow, inside ? 0.55 : 0.2);
+      ctx.shadowBlur = inside ? 16 : 7;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.quadraticCurveTo(
+        lerp(startX, endX, 0.55),
+        lerp(startY, endY, 0.5) + ring.r * 0.12,
+        endX,
+        endY
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  drawSpectrum(ctx, scene) {
+    const { band, compact } = this.layout;
+    const { mechanism, time } = scene;
+    const frame = clamp(band.h * 0.12, 3, 8);
+
+    // Brass housing.
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.62)";
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetY = 8;
+    roundRect(ctx, band.x - frame, band.y - frame, band.w + frame * 2, band.h + frame * 2, 5);
+    const housing = ctx.createLinearGradient(0, band.y - frame, 0, band.y + band.h + frame);
+    housing.addColorStop(0, "#b69155");
+    housing.addColorStop(0.18, "#6d5330");
+    housing.addColorStop(0.55, "#3b2c1a");
+    housing.addColorStop(1, "#17120b");
+    ctx.fillStyle = housing;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    roundRect(ctx, band.x - frame, band.y - frame, band.w + frame * 2, band.h + frame * 2, 5);
+    ctx.strokeStyle = "rgba(242, 215, 157, 0.24)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+
+    // Corner screws.
+    const screwInset = Math.max(5, frame * 1.3);
+    for (const [sx, sy] of [
+      [band.x - frame + screwInset, band.y - frame + screwInset],
+      [band.x + band.w + frame - screwInset, band.y - frame + screwInset],
+      [band.x - frame + screwInset, band.y + band.h + frame - screwInset],
+      [band.x + band.w + frame - screwInset, band.y + band.h + frame - screwInset]
+    ]) {
+      this.drawScrew(ctx, sx, sy, Math.max(1.5, frame * 0.24));
+    }
+
+    // Spectrum window.
+    ctx.save();
+    roundRect(ctx, band.x, band.y, band.w, band.h, 2);
+    ctx.clip();
+
+    const spectrum = ctx.createLinearGradient(band.x, 0, band.x + band.w, 0);
+    const colors = ["#64358c", "#5a54c7", "#4b8bd6", "#52b9c7", "#7ecb8d", "#d6d06a", "#e7a151", "#dd6b52"];
+    colors.forEach((color, index) => {
+      spectrum.addColorStop(index / (colors.length - 1), color);
+    });
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = spectrum;
+    ctx.fillRect(band.x, band.y, band.w, band.h);
+
+    const edgeShade = ctx.createLinearGradient(0, band.y, 0, band.y + band.h);
+    edgeShade.addColorStop(0, "rgba(2, 9, 8, 0.62)");
+    edgeShade.addColorStop(0.18, "rgba(2, 9, 8, 0.13)");
+    edgeShade.addColorStop(0.5, "rgba(255, 255, 255, 0.07)");
+    edgeShade.addColorStop(0.85, "rgba(2, 9, 8, 0.2)");
+    edgeShade.addColorStop(1, "rgba(2, 9, 8, 0.68)");
+    ctx.fillStyle = edgeShade;
+    ctx.fillRect(band.x, band.y, band.w, band.h);
+
+    const sheen = ctx.createLinearGradient(band.x, band.y, band.x + band.w * 0.45, band.y + band.h);
+    sheen.addColorStop(0, "rgba(255, 255, 255, 0.18)");
+    sheen.addColorStop(0.3, "rgba(255, 255, 255, 0.03)");
+    sheen.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = sheen;
+    ctx.fillRect(band.x, band.y, band.w, band.h);
+    ctx.globalAlpha = 1;
+
+    // Wavelength graticule.
+    ctx.strokeStyle = "rgba(242, 232, 210, 0.17)";
+    ctx.fillStyle = "rgba(255, 248, 230, 0.48)";
+    ctx.lineWidth = 1;
+    ctx.font = `${Math.max(7, Math.round(band.h * 0.1))}px "Cascadia Mono", monospace`;
+    ctx.textAlign = "center";
+    const tickCount = compact ? 5 : 9;
+    for (let index = 0; index <= tickCount; index += 1) {
+      const t = index / tickCount;
+      const x = band.x + 10 + t * (band.w - 20);
+      const tall = index % 2 === 0;
+      ctx.beginPath();
+      ctx.moveTo(x, band.y + band.h - (tall ? 8 : 5));
+      ctx.lineTo(x, band.y + band.h - 1);
+      ctx.stroke();
+      if (tall && !compact && index > 0 && index < tickCount) {
+        const wavelength = Math.round(380 + t * 380);
+        ctx.fillText(`${wavelength}`, x, band.y + band.h - 13);
+      }
+    }
+
+    // Tolerance brackets behind the absorption lines.
+    for (const lock of this.layout.locks) {
+      const alignment = mechanism.getAlignment(lock.ringIndex);
+      if (!alignment) continue;
+      const targetX = this.layout.lineX(lock.target);
+      const half = this.layout.tolerancePx(lock);
+      const inside = alignment.inside && !alignment.sealed;
+      const sealed = alignment.sealed;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 3.4 + lock.ringIndex);
+      const tint = ctx.createLinearGradient(targetX - half, 0, targetX + half, 0);
+      tint.addColorStop(0, "rgba(255, 255, 255, 0)");
+      tint.addColorStop(0.32, withAlpha(lock.glow, sealed ? 0.2 : inside ? 0.27 : 0.09));
+      tint.addColorStop(0.7, withAlpha(lock.glow, sealed ? 0.2 : inside ? 0.27 : 0.09));
+      tint.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = tint;
+      ctx.fillRect(targetX - half, band.y, half * 2, band.h);
+
+      ctx.strokeStyle = withAlpha(lock.color, sealed ? 0.92 : inside ? 0.85 : 0.4);
+      ctx.lineWidth = inside ? 1.6 : 1;
+      ctx.setLineDash(inside || sealed ? [] : [3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(targetX, band.y + 2);
+      ctx.lineTo(targetX, band.y + band.h - 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Bracket lips at the tolerance boundary.
+      ctx.strokeStyle = withAlpha(lock.glow, sealed ? 1 : inside ? 0.85 : 0.45);
+      ctx.lineWidth = 1.4;
+      for (const lipX of [targetX - half, targetX + half]) {
+        ctx.beginPath();
+        ctx.moveTo(lipX, band.y + 2);
+        ctx.lineTo(lipX, band.y + band.h * 0.34);
+        ctx.moveTo(lipX, band.y + band.h - 2);
+        ctx.lineTo(lipX, band.y + band.h * 0.66);
+        ctx.stroke();
+      }
+
+      if (inside) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const readyGlow = ctx.createLinearGradient(0, band.y, 0, band.y + band.h);
+        readyGlow.addColorStop(0, withAlpha(lock.glow, 0));
+        readyGlow.addColorStop(0.5, withAlpha(lock.glow, 0.2 + pulse * 0.08));
+        readyGlow.addColorStop(1, withAlpha(lock.glow, 0));
+        ctx.fillStyle = readyGlow;
+        ctx.fillRect(targetX - half, band.y, half * 2, band.h);
+        ctx.restore();
+      }
+    }
+
+    // Absorption lines.
+    for (const ring of this.layout.rings) {
+      const state = mechanism.rings[ring.index];
+      if (!state) continue;
+      const position = mechanism.getLinePosition(ring.index);
+      const x = this.layout.lineX(position);
+      const alignment = mechanism.getAlignment(ring.index);
+      const inside = Boolean(alignment?.inside);
+      const selected = ring.index === mechanism.selectedIndex;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 4 + ring.index);
+      const width = Math.max(2.2, band.h * 0.052);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const aura = ctx.createLinearGradient(x - width * 4, 0, x + width * 4, 0);
+      aura.addColorStop(0, withAlpha(state.glow, 0));
+      aura.addColorStop(0.5, withAlpha(state.glow, state.sealed ? 0.4 : inside ? 0.42 : selected ? 0.26 : 0.16));
+      aura.addColorStop(1, withAlpha(state.glow, 0));
+      ctx.fillStyle = aura;
+      ctx.fillRect(x - width * 4, band.y, width * 8, band.h);
+      ctx.restore();
+
+      ctx.fillStyle = "rgba(2, 7, 6, 0.9)";
+      ctx.fillRect(x - width * 0.5, band.y + 1, width, band.h - 2);
+
+      ctx.strokeStyle = withAlpha(state.glow, inside ? 0.95 : selected ? 0.68 : 0.42);
+      ctx.lineWidth = inside ? 1.6 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x - width * 0.5 - 1, band.y + 2);
+      ctx.lineTo(x - width * 0.5 - 1, band.y + band.h - 2);
+      ctx.moveTo(x + width * 0.5 + 1, band.y + 2);
+      ctx.lineTo(x + width * 0.5 + 1, band.y + band.h - 2);
+      ctx.stroke();
+
+      if (selected) {
+        ctx.fillStyle = withAlpha(state.glow, 0.9);
+        ctx.beginPath();
+        ctx.arc(x, band.y - 1.5, 2 + pulse * 0.6, 0, TAU);
+        ctx.arc(x, band.y + band.h + 1.5, 2 + pulse * 0.6, 0, TAU);
+        ctx.fill();
+      }
+    }
+
+    // Glass glare over the entire strip.
+    const glare = ctx.createLinearGradient(band.x, band.y, band.x + band.w * 0.35, band.y + band.h);
+    glare.addColorStop(0, "rgba(255, 255, 255, 0.11)");
+    glare.addColorStop(0.32, "rgba(255, 255, 255, 0.025)");
+    glare.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = glare;
+    ctx.fillRect(band.x, band.y, band.w, band.h);
+    ctx.restore();
+
+    // Printed calibration caption just beneath the housing.
+    ctx.save();
+    ctx.font = `600 ${Math.max(7, Math.round(band.h * 0.105))}px "Segoe UI", sans-serif`;
+    ctx.letterSpacing = "2px";
+    ctx.fillStyle = "rgba(201, 161, 95, 0.55)";
+    ctx.textAlign = "left";
+    ctx.fillText("SPECTRAL DISPERSION · LAB 0848", band.x, band.y + band.h + frame + Math.max(12, band.h * 0.22));
+    ctx.textAlign = "right";
+    ctx.fillStyle = "rgba(146, 168, 158, 0.45)";
+    ctx.fillText(`${mechanism.sealedCount}/${mechanism.locks.length} SIGNATURES SEALED`, band.x + band.w, band.y + band.h + frame + Math.max(12, band.h * 0.22));
+    ctx.restore();
+  }
+
+  drawLocks(ctx, scene) {
+    const { mechanism, time, hover } = scene;
+    const { band, compact } = this.layout;
+
+    for (const lock of this.layout.locks) {
+      const alignment = mechanism.getAlignment(lock.ringIndex);
+      if (!alignment) continue;
+      const selected = lock.ringIndex === mechanism.selectedIndex;
+      const hovered = hover?.type === "lock" && hover.index === lock.ringIndex;
+      const sealed = lock.sealed;
+      const ready = alignment.inside && !sealed;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 3.2 + lock.ringIndex * 1.2);
+      const radius = lock.r;
+      const stemTop = lock.y + radius * 0.72;
+      const stemBottom = band.y - 2;
+
+      // Stem into the spectral plane.
+      ctx.save();
+      ctx.strokeStyle = withAlpha(lock.color, sealed ? 0.75 : ready ? 0.6 : 0.24);
+      ctx.lineWidth = sealed ? 2 : 1.2;
+      ctx.setLineDash(sealed ? [] : [4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(lock.x, stemTop);
+      ctx.lineTo(lock.x, stemBottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Glow halo.
+      ctx.globalCompositeOperation = "lighter";
+      const halo = ctx.createRadialGradient(lock.x, lock.y, 0, lock.x, lock.y, radius * 3.3);
+      const haloStrength = sealed ? 0.34 : ready ? 0.34 + pulse * 0.12 : selected ? 0.16 : 0.07;
+      halo.addColorStop(0, withAlpha(lock.glow, haloStrength));
+      halo.addColorStop(0.5, withAlpha(lock.color, haloStrength * 0.35));
+      halo.addColorStop(1, withAlpha(lock.color, 0));
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(lock.x, lock.y, radius * 3.3, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+
+      // Hexagonal medallion.
+      ctx.save();
+      ctx.translate(lock.x, lock.y);
+      drawHexagon(ctx, radius, Math.PI / 6);
+      const metal = ctx.createLinearGradient(0, -radius, 0, radius);
+      metal.addColorStop(0, sealed ? "#d7f6e5" : "#b99a63");
+      metal.addColorStop(0.42, "#4e3c23");
+      metal.addColorStop(1, "#15100a");
+      ctx.fillStyle = metal;
+      ctx.fill();
+      ctx.strokeStyle = sealed ? "rgba(158, 244, 201, 0.9)" : withAlpha(lock.color, ready ? 0.95 : 0.6);
+      ctx.lineWidth = ready || sealed || selected || hovered ? 1.8 : 1.1;
+      ctx.stroke();
+
+      drawHexagon(ctx, radius * 0.72, Math.PI / 6);
+      ctx.fillStyle = sealed
+        ? "rgba(116, 214, 166, 0.28)"
+        : withAlpha(lock.color, ready ? 0.24 : selected ? 0.14 : 0.08);
+      ctx.fill();
+      ctx.strokeStyle = withAlpha(lock.color, 0.34);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Element glyph.
+      ctx.font = `600 ${Math.round(radius * (compact ? 0.8 : 0.86))}px "Palatino Linotype", Georgia, serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = sealed ? "#eafff3" : withAlpha(lock.glow, ready ? 1 : 0.82);
+      ctx.fillText(lock.symbol, 0, radius * 0.03);
+
+      if (sealed) {
+        ctx.beginPath();
+        ctx.arc(radius * 0.58, -radius * 0.6, radius * 0.24, 0, TAU);
+        ctx.fillStyle = "#74d6a6";
+        ctx.fill();
+        ctx.strokeStyle = "#0b2b1e";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(radius * 0.48, -radius * 0.62);
+        ctx.lineTo(radius * 0.56, -radius * 0.54);
+        ctx.lineTo(radius * 0.69, -radius * 0.7);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Name and status readout above the medallion.
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+      ctx.font = `600 ${Math.max(8, Math.round(radius * 0.56))}px "Segoe UI", sans-serif`;
+      ctx.fillStyle = sealed ? "rgba(197, 246, 221, 0.9)" : withAlpha(lock.color, ready ? 0.95 : 0.66);
+      ctx.fillText(lock.element.toUpperCase(), lock.x, lock.y - radius - Math.max(9, radius * 0.52));
+
+      if (ready && !compact) {
+        ctx.font = `700 ${Math.max(7, Math.round(radius * 0.46))}px "Cascadia Mono", monospace`;
+        ctx.fillStyle = `rgba(255, 241, 195, ${0.7 + pulse * 0.3})`;
+        ctx.fillText("READY — LATCH", lock.x, lock.y + radius + Math.max(11, radius * 0.62));
+      }
+      ctx.restore();
+
+      // Selection bracket.
+      if (selected || hovered) {
+        ctx.save();
+        ctx.translate(lock.x, lock.y);
+        ctx.strokeStyle = withAlpha(lock.glow, 0.6 + pulse * 0.25);
+        ctx.lineWidth = 1.2;
+        const bracketR = radius + Math.max(4, radius * 0.38);
+        for (let index = 0; index < 4; index += 1) {
+          ctx.save();
+          ctx.rotate((index / 4) * TAU + Math.PI / 4);
+          ctx.beginPath();
+          ctx.moveTo(bracketR, -bracketR * 0.34);
+          ctx.lineTo(bracketR, -bracketR);
+          ctx.lineTo(bracketR * 0.34, -bracketR);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  drawScrew(ctx, x, y, radius) {
+    ctx.save();
+    ctx.fillStyle = "rgba(24, 18, 10, 0.9)";
+    ctx.strokeStyle = "rgba(242, 215, 157, 0.28)";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(201, 161, 95, 0.5)";
+    ctx.beginPath();
+    ctx.moveTo(x - radius * 0.55, y);
+    ctx.lineTo(x + radius * 0.55, y);
+    ctx.stroke();
     ctx.restore();
   }
 
