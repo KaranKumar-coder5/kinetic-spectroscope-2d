@@ -16,7 +16,6 @@ export class AudioEngine {
     this.muted = this.readMuted();
     this.windState = 0;
     this.ambientState = false;
-    this._crankAccumulator = 0;
     this._boundGesture = () => this.unlock();
     document.addEventListener("pointerdown", this._boundGesture, { once: true });
     document.addEventListener("keydown", this._boundGesture, { once: true });
@@ -214,8 +213,6 @@ export class AudioEngine {
 
   crankTick(speedRatio = 0.5) {
     if (!this.ready || this.muted) return;
-    this._crankAccumulator += 1;
-    if (this._crankAccumulator % 4 !== 0) return;
     this.noiseBurst({ duration: 0.035, gain: 0.012 + speedRatio * 0.02, frequency: 1500 });
     this.tone({
       frequency: 150 + speedRatio * 180,
