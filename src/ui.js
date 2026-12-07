@@ -203,7 +203,7 @@ export class UI {
     this._class("windWarning", this.windCard, "is-warning", phase === "warning");
     this._class("windLull", this.windCard, "is-lull", phase === "lull");
 
-    const seconds = Math.max(0, Math.ceil(gust.remaining));
+    const seconds = Math.max(0, Math.ceil(gust.timeToPhaseEnd ?? gust.remaining ?? 0));
     const readout =
       phase === "warning"
         ? `Gust front · ${seconds}s to lull`
@@ -498,7 +498,10 @@ export class UI {
     this._open(
       `
       <div class="screen">
-        <p class="eyebrow">G0848 · Field manual</p>
+        <div class="screen-head">
+          <p class="eyebrow">G0848 · Field manual</p>
+          <button type="button" class="btn btn-ghost btn-compact" data-action="close-help">Close</button>
+        </div>
         <h2>Reading the instrument</h2>
         <div class="help-grid">
           <div class="help-section">
