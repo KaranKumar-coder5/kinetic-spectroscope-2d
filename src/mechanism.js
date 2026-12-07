@@ -44,6 +44,7 @@ export class Mechanism {
     this.elapsed = 0;
     this.flywheel = {
       angle: 0,
+      spin: 0,
       omega: 0,
       inputTorque: 0,
       braking: false
@@ -60,6 +61,7 @@ export class Mechanism {
       friction: ring.friction,
       coulomb: ring.coulomb,
       theta: wrapAngle(ring.startAngle),
+      spin: wrapAngle(ring.startAngle),
       omega: 0,
       sealed: false,
       precision: 0,
@@ -274,6 +276,7 @@ export class Mechanism {
 
     fly.omega = clamp(fly.omega, -PHYSICS.maxOmega, PHYSICS.maxOmega);
     fly.angle = wrapAngle(fly.angle + fly.omega * dt);
+    fly.spin += fly.omega * dt;
   }
 
   stepRings(dt, brake, gustActive) {
@@ -300,6 +303,7 @@ export class Mechanism {
 
       ring.omega = clamp(ring.omega, -PHYSICS.ringMaxOmega, PHYSICS.ringMaxOmega);
       ring.theta = wrapAngle(ring.theta + ring.omega * dt);
+      ring.spin += ring.omega * dt;
       ring.transferPulse = Math.max(0, ring.transferPulse - dt * 2.2);
     }
 

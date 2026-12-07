@@ -107,6 +107,547 @@ export class Renderer {
     this.drawProjectionBeams(ctx, scene);
     this.drawSpectrum(ctx, scene);
     this.drawLocks(ctx, scene);
+    this.drawDriveTrain(ctx, scene);
+    this.drawRings(ctx, scene);
+    this.drawCouplingGears(ctx, scene);
+    this.drawCrank(ctx, scene);
+    ctx.restore();
+  }
+
+  drawDriveTrain(ctx, scene) {
+    const { crank, rings } = this.layout;
+    const { mechanism, time } = scene;
+    if (rings.length === 0) return;
+
+    const target = rings[Math.floor((rings.length - 1) / 2)];
+    const pulse = clamp01(mechanism.momentumRatio * 1.4);
+
+    ctx.save();
+    ctx.lineCap = "round";
+
+    // Heavy shaft from the flywheel into the ring bank.
+    ctx.strokeStyle = "rgba(77, 59, 32, 0.75)";
+    ctx.lineWidth = clamp(crank.r * 0.075, 3, 8);
+    ctx.beginPath();
+    ctx.moveTo(crank.x, crank.y);
+    ctx.lineTo(target.x, target.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(201, 161, 95, ${0.2 + pulse * 0.28})`;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(crank.x, crank.y);
+    ctx.lineTo(target.x, target.y);
+    ctx.stroke();
+
+    // Moving drive marks.
+    ctx.strokeStyle = `rgba(242, 215, 157, ${0.22 + pulse * 0.45})`;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([9, 13]);
+    ctx.lineDashOffset = -(mechanism.flywheel.spin * 7) % 22;
+    ctx.beginPath();
+    ctx.moveTo(crank.x, crank.y);
+    ctx.lineTo(target.x, target.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Idler pinion on the shaft.
+    const midX = lerp(crank.x, target.x, 0.58);
+    const midY = lerp(crank.y, target.y, 0.58);
+    this.drawSpurGear(ctx, {
+      x: midX,
+      y: midY,
+      r: clamp(crank.r * 0.22, 9, 24),
+      teeth: 10,
+      rotation: -mechanism.flywheel.spin * 0.55,
+      fillA: "#4a3a21",
+      fillB: "#171009",
+      stroke: "rgba(201, 161, 95, 0.42)",
+      spokes: 0
+    });
+
+    // Belt run beneath neighbouring rings.
+    for (let index = 0; index < rings.length - 1; index += 1) {
+      const left = rings[index];
+      const right = rings[index + 1];
+      const y = Math.max(left.y, right.y) + Math.min(left.r, right.r) * 0.9;
+      const midX = (left.x + right.x) * 0.5;
+      const transfer = Math.max(
+        mechanism.rings[index]?.transferPulse ?? 0,
+        mechanism.rings[index + 1]?.transferPulse ?? 0
+      );
+
+      ctx.strokeStyle = `rgba(115, 88, 48, 0.38)`;
+      ctx.lineWidth = Math.max(2, left.r * 0.045);
+      ctx.beginPath();
+      ctx.moveTo(left.x, y);
+      ctx.quadraticCurveTo(midX, y + left.r * 0.08, right.x, y);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(242, 215, 157, ${0.16 + transfer * 0.5})`;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([5, 9]);
+      ctx.lineDashOffset = -((mechanism.flywheel.spin * 5 + time * 6) % 14);
+      ctx.beginPath();
+      ctx.moveTo(left.x, y);
+      ctx.quadraticCurveTo(midX, y + left.r * 0.08, right.x, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  drawSpurGear(ctx, options) {
+    const {
+      x,
+      y,
+      r,
+      teeth = 24,
+      rotation = 0,
+      fillA = "#6e542f",
+      fillB = "#241a0e",
+      stroke = "rgba(242, 215, 157, 0.35)",
+      spokes = 6,
+      lineWidth = 1.2,
+      glow = null
+    } = options;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rotation);
+
+    const root = r * 0.84;
+    const steps = teeth * 4;
+
+    ctx.beginPath();
+    for (let index = 0; index < steps; index += 1) {
+      const angle = (index / steps) * TAU;
+      const radius = index % 4 < 2 ? root : r;
+      const px = Math.cos(angle) * radius;
+      const py = Math.sin(angle) * radius;
+      if (index === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+
+    const metal = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.05, 0, 0, r);
+    metal.addColorStop(0, fillA);
+    metal.addColorStop(0.58, fillB);
+    metal.addColorStop(1, mixColor(fillB, "#000000", 0.35));
+    ctx.fillStyle = metal;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+
+    if (glow) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = withAlpha(glow, 0.28);
+      ctx.lineWidth = lineWidth * 4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Rim.
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.78, 0, TAU);
+    ctx.strokeStyle = "rgba(201, 161, 95, 0.28)";
+    ctx.lineWidth = Math.max(1, r * 0.02);
+    ctx.stroke();
+
+    // Spokes are cut-outs with a bright bevel.
+    if (spokes > 0) {
+      for (let index = 0; index < spokes; index += 1) {
+        const angle = (index / spokes) * TAU + Math.PI / spokes;
+        ctx.save();
+        ctx.rotate(angle);
+        ctx.fillStyle = "rgba(4, 10, 8, 0.67)";
+        roundRect(ctx, r * 0.25, -r * 0.05, r * 0.46, r * 0.1, r * 0.05);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(201, 161, 95, 0.18)";
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Hub.
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.22, 0, TAU);
+    const hub = ctx.createRadialGradient(-r * 0.06, -r * 0.06, 1, 0, 0, r * 0.24);
+    hub.addColorStop(0, "#a88957");
+    hub.addColorStop(0.55, "#4d3b23");
+    hub.addColorStop(1, "#1b140b");
+    ctx.fillStyle = hub;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(242, 215, 157, 0.3)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.075, 0, TAU);
+    ctx.fillStyle = "rgba(4, 9, 8, 0.8)";
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  drawRings(ctx, scene) {
+    const { mechanism, time, hover } = scene;
+    const { rings, compact } = this.layout;
+
+    for (const ring of rings) {
+      const state = mechanism.rings[ring.index];
+      if (!state) continue;
+      const alignment = mechanism.getAlignment(ring.index);
+      const selected = ring.index === mechanism.selectedIndex;
+      const hovered = hover?.type === "ring" && hover.index === ring.index;
+      const inside = Boolean(alignment?.inside) && !state.sealed;
+      const pulse = 0.5 + 0.5 * Math.sin(time * (inside ? 6 : 2.2) + ring.index);
+
+      // Halo.
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const halo = ctx.createRadialGradient(ring.x, ring.y, ring.r * 0.3, ring.x, ring.y, ring.r * 1.45);
+      halo.addColorStop(0, withAlpha(state.color, state.sealed ? 0.08 : inside ? 0.17 : selected ? 0.1 : 0.035));
+      halo.addColorStop(0.7, withAlpha(state.color, state.sealed ? 0.03 : selected ? 0.05 : 0.015));
+      halo.addColorStop(1, withAlpha(state.color, 0));
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.r * 1.45, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+
+      // Outer gear body. Adjacent wheels turn in alternating directions to read
+      // as a meshed train; the absorption projection remains tied to mechanism theta.
+      const visualDirection = ring.index % 2 === 0 ? 1 : -1;
+      this.drawSpurGear(ctx, {
+        x: ring.x,
+        y: ring.y,
+        r: ring.r,
+        teeth: Math.round(clamp(ring.r / 3.4, 18, 36)),
+        rotation: state.spin * visualDirection,
+        fillA: "#7a5c33",
+        fillB: "#21170c",
+        stroke: selected || inside ? withAlpha(state.glow, 0.65) : "rgba(201, 161, 95, 0.32)",
+        spokes: 7,
+        glow: inside || selected ? state.color : null
+      });
+
+      // Rotating coloured track.
+      ctx.save();
+      ctx.translate(ring.x, ring.y);
+      ctx.rotate(state.spin * visualDirection);
+      ctx.beginPath();
+      ctx.arc(0, 0, ring.r * 0.63, 0, TAU);
+      ctx.strokeStyle = withAlpha(state.color, state.sealed ? 0.6 : 0.28 + pulse * 0.15);
+      ctx.lineWidth = Math.max(2, ring.r * 0.035);
+      ctx.stroke();
+
+      const arcLength = TAU * 0.32;
+      ctx.beginPath();
+      ctx.arc(0, 0, ring.r * 0.63, -Math.PI / 2, -Math.PI / 2 + arcLength);
+      ctx.strokeStyle = withAlpha(state.glow, state.sealed ? 0.95 : inside ? 1 : 0.58);
+      ctx.shadowColor = state.glow;
+      ctx.shadowBlur = inside ? 16 : 8;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Mechanical index notch.
+      ctx.beginPath();
+      ctx.moveTo(ring.r * 0.7, 0);
+      ctx.lineTo(ring.r * 0.8, 0);
+      ctx.strokeStyle = withAlpha(state.glow, 0.8);
+      ctx.lineWidth = Math.max(1.5, ring.r * 0.022);
+      ctx.stroke();
+      ctx.restore();
+
+      // Hub label.
+      ctx.save();
+      ctx.translate(ring.x, ring.y);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = `600 ${Math.round(ring.r * 0.3)}px "Palatino Linotype", Georgia, serif`;
+      ctx.fillStyle = state.sealed ? "#c8f5df" : withAlpha(state.glow, 0.8);
+      ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
+      ctx.shadowBlur = 4;
+      ctx.fillText(ring.label, 0, 0);
+      ctx.restore();
+
+      // Selected wheel gets a rotating bracket.
+      if (selected || hovered) {
+        ctx.save();
+        ctx.translate(ring.x, ring.y);
+        ctx.rotate(time * 0.28 + ring.index * 0.6);
+        ctx.strokeStyle = withAlpha(state.glow, 0.55 + pulse * 0.25);
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([ring.r * 0.4, ring.r * 0.22]);
+        ctx.beginPath();
+        ctx.arc(0, 0, ring.r * 1.09, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      if (inside) {
+        ctx.save();
+        ctx.strokeStyle = withAlpha(state.glow, 0.6 + pulse * 0.3);
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 5]);
+        ctx.beginPath();
+        ctx.arc(ring.x, ring.y, ring.r * 0.9, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Sealed clamp.
+      if (state.sealed) {
+        const angle = -Math.PI * 0.72;
+        const cx = ring.x + Math.cos(angle) * ring.r * 0.9;
+        const cy = ring.y + Math.sin(angle) * ring.r * 0.9;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle + Math.PI / 2);
+        ctx.fillStyle = "rgba(36, 29, 15, 0.96)";
+        ctx.strokeStyle = "rgba(116, 214, 166, 0.55)";
+        ctx.lineWidth = 1.2;
+        roundRect(ctx, -ring.r * 0.15, -ring.r * 0.07, ring.r * 0.3, ring.r * 0.14, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#74d6a6";
+        ctx.beginPath();
+        ctx.arc(0, 0, ring.r * 0.035, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Small caption below the gear (wide layout only).
+      if (!compact) {
+        ctx.save();
+        ctx.textAlign = "center";
+        ctx.font = `600 ${Math.max(8, Math.round(ring.r * 0.09))}px "Segoe UI", sans-serif`;
+        ctx.fillStyle = withAlpha(state.color, selected ? 0.85 : 0.5);
+        ctx.fillText(
+          `${state.name.toUpperCase()}${state.sealed ? " · SEALED" : ""}`,
+          ring.x,
+          ring.y + ring.r * 1.28
+        );
+        ctx.restore();
+      }
+    }
+  }
+
+  drawCouplingGears(ctx, scene) {
+    const { rings } = this.layout;
+    const { mechanism, time } = scene;
+
+    for (let index = 0; index < rings.length - 1; index += 1) {
+      const left = rings[index];
+      const right = rings[index + 1];
+      const x = (left.x + right.x) * 0.5;
+      const y = (left.y + right.y) * 0.5;
+      const gap = Math.hypot(right.x - left.x, right.y - left.y) - left.r - right.r;
+      const radius = clamp(Math.max(gap * 0.85, left.r * 0.19), 7, left.r * 0.3);
+      const transfer = Math.max(
+        mechanism.rings[index]?.transferPulse ?? 0,
+        mechanism.rings[index + 1]?.transferPulse ?? 0
+      );
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, radius * 3);
+      glow.addColorStop(0, `rgba(242, 215, 157, ${0.06 + transfer * 0.2})`);
+      glow.addColorStop(1, "rgba(242, 215, 157, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x, y, radius * 3, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+
+      this.drawSpurGear(ctx, {
+        x,
+        y,
+        r: radius,
+        teeth: 9,
+        rotation: -mechanism.flywheel.spin * 0.8 + time * 0.3,
+        fillA: transfer > 0.15 ? "#b08a4e" : "#6d552f",
+        fillB: "#1b130a",
+        stroke: `rgba(242, 215, 157, ${0.25 + transfer * 0.5})`,
+        spokes: 0,
+        lineWidth: 1
+      });
+    }
+  }
+
+  drawCrank(ctx, scene) {
+    const { crank } = this.layout;
+    const { mechanism, time, hover } = scene;
+    const fly = mechanism.flywheel;
+    const ratio = mechanism.momentumRatio;
+    const rotation = fly.spin * 0.55;
+    const selected = hover?.type === "crank";
+    const pulse = 0.5 + 0.5 * Math.sin(time * 2.6);
+
+    // Housing plate.
+    ctx.save();
+    ctx.translate(crank.x, crank.y);
+    ctx.beginPath();
+    ctx.arc(0, 0, crank.r * 1.16, 0, TAU);
+    ctx.fillStyle = "rgba(10, 18, 15, 0.82)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(201, 161, 95, 0.26)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    for (let index = 0; index < 8; index += 1) {
+      const angle = (index / 8) * TAU;
+      ctx.fillStyle = "rgba(201, 161, 95, 0.35)";
+      ctx.beginPath();
+      ctx.arc(
+        Math.cos(angle) * crank.r * 1.08,
+        Math.sin(angle) * crank.r * 1.08,
+        clamp(crank.r * 0.015, 1, 2.2),
+        0,
+        TAU
+      );
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Momentum halo.
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const halo = ctx.createRadialGradient(crank.x, crank.y, crank.r * 0.5, crank.x, crank.y, crank.r * 1.7);
+    halo.addColorStop(0, `rgba(87, 215, 200, ${ratio * 0.12})`);
+    halo.addColorStop(0.6, `rgba(232, 180, 90, ${ratio * 0.06})`);
+    halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(crank.x, crank.y, crank.r * 1.7, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    // Flywheel body.
+    this.drawSpurGear(ctx, {
+      x: crank.x,
+      y: crank.y,
+      r: crank.r,
+      teeth: Math.round(clamp(crank.r / 2.9, 18, 40)),
+      rotation,
+      fillA: "#8a6b3d",
+      fillB: "#22180c",
+      stroke: selected ? "rgba(242, 215, 157, 0.8)" : "rgba(201, 161, 95, 0.45)",
+      spokes: 8,
+      glow: ratio > 0.4 ? PALETTE.teal : null,
+      lineWidth: 1.4
+    });
+
+    // Heavy spokes and handle.
+    ctx.save();
+    ctx.translate(crank.x, crank.y);
+    ctx.rotate(rotation);
+    const spokeWidth = Math.max(2, crank.r * 0.055);
+    for (let index = 0; index < 8; index += 1) {
+      const angle = (index / 8) * TAU;
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.strokeStyle = "rgba(128, 96, 54, 0.9)";
+      ctx.lineWidth = spokeWidth;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(crank.r * 0.17, 0);
+      ctx.lineTo(crank.r * 0.82, 0);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(242, 215, 157, 0.14)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(crank.r * 0.17, -spokeWidth * 0.36);
+      ctx.lineTo(crank.r * 0.82, -spokeWidth * 0.36);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Crank arm and handle knob.
+    ctx.fillStyle = "#8f7244";
+    ctx.strokeStyle = "rgba(242, 215, 157, 0.28)";
+    ctx.lineWidth = 1;
+    roundRect(ctx, crank.r * 0.02, -crank.r * 0.12, crank.r * 0.98, crank.r * 0.24, crank.r * 0.1);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(crank.r * 1.02, 0, crank.r * 0.12, 0, TAU);
+    const knob = ctx.createRadialGradient(-crank.r * 0.03, -crank.r * 0.03, 1, 0, 0, crank.r * 0.14);
+    knob.addColorStop(0, "#f1ddb0");
+    knob.addColorStop(0.55, "#a17c47");
+    knob.addColorStop(1, "#3a2a15");
+    ctx.fillStyle = knob;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.4)";
+    ctx.stroke();
+    ctx.restore();
+
+    // Speed arcs.
+    ctx.save();
+    ctx.translate(crank.x, crank.y);
+    ctx.globalCompositeOperation = "lighter";
+    for (let index = 0; index < 3; index += 1) {
+      const start = rotation * 0.6 + (index / 3) * TAU;
+      const alpha = 0.07 + ratio * 0.18;
+      ctx.strokeStyle = `rgba(87, 215, 200, ${alpha})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, crank.r * (1.2 + index * 0.04), start, start + 0.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Brake shoe.
+    if (fly.braking) {
+      const angle = -Math.PI * 0.76;
+      ctx.save();
+      ctx.translate(crank.x + Math.cos(angle) * crank.r * 1.1, crank.y + Math.sin(angle) * crank.r * 1.1);
+      ctx.rotate(angle + Math.PI / 2);
+      ctx.fillStyle = "rgba(224, 107, 91, 0.8)";
+      ctx.shadowColor = "rgba(224, 107, 91, 0.8)";
+      ctx.shadowBlur = 14;
+      roundRect(ctx, -crank.r * 0.12, -crank.r * 0.08, crank.r * 0.24, crank.r * 0.16, 3);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Input direction arrows.
+    if (mechanism.isCranking) {
+      const direction = mechanism.flywheel.inputTorque > 0 ? 1 : -1;
+      ctx.save();
+      ctx.translate(crank.x, crank.y);
+      ctx.strokeStyle = `rgba(255, 241, 198, ${0.5 + pulse * 0.3})`;
+      ctx.lineWidth = 2;
+      for (let index = 0; index < 3; index += 1) {
+        const angle = direction * rotation + direction * index * 0.55;
+        const px = Math.cos(angle) * crank.r * 1.3;
+        const py = Math.sin(angle) * crank.r * 1.3;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(angle + direction * Math.PI / 2);
+        ctx.beginPath();
+        ctx.moveTo(-4, -5);
+        ctx.lineTo(2, 0);
+        ctx.lineTo(-4, 5);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // Label.
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.font = `700 ${Math.max(7, Math.round(crank.r * 0.1))}px "Segoe UI", sans-serif`;
+    ctx.fillStyle = "rgba(201, 161, 95, 0.68)";
+    ctx.fillText("MOMENTUM CRANK", crank.x, crank.y - crank.r * 1.24);
     ctx.restore();
   }
 
