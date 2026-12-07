@@ -71,6 +71,16 @@ export class Renderer {
       drift: seedRange(random, 0.002, 0.012),
       phase: random() * TAU
     }));
+
+    this.windSeeds = Array.from({ length: this.layout?.compact ? 18 : 30 }, () => ({
+      x: random(),
+      y: seedRange(random, 0.03, 0.94),
+      speed: seedRange(random, 0.08, 0.24),
+      length: seedRange(random, 0.04, 0.16),
+      width: seedRange(random, 0.5, 1.8),
+      alpha: seedRange(random, 0.15, 0.7),
+      slope: seedRange(random, -0.14, 0.04)
+    }));
   }
 
   buildBackground() {
@@ -111,6 +121,66 @@ export class Renderer {
     this.drawRings(ctx, scene);
     this.drawCouplingGears(ctx, scene);
     this.drawCrank(ctx, scene);
+    this.drawWind(ctx, scene);
+    scene.particles?.draw(ctx);
+    ctx.restore();
+  }
+
+  drawWind(ctx, scene) {
+    const gust = scene.gust;
+    if (!gust || (gust.phase !== "warning" && gust.phase !== "lull")) return;
+
+    const { w, h } = this.layout;
+    const warning = gust.phase === "warning";
+    const strength = warning ? 0.35 + gust.progress * 0.75 : 1;
+    const color = warning ? "232, 180, 90" : "176, 242, 232";
+    const time = scene.time ?? 0;
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+
+    // A cold breath over the edges of the stage during a lull.
+    if (!warning) {
+      const breath = ctx.createLinearGradient(0, 0, w, h);
+      breath.addColorStop(0, "rgba(87, 215, 200, 0.055)");
+      breath.addColorStop(0.45, "rgba(87, 215, 200, 0.012)");
+      breath.addColorStop(1, "rgba(160, 230, 220, 0.05)");
+      ctx.fillStyle = breath;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    for (const seed of this.windSeeds || []) {
+      const travel = (seed.x + time * seed.speed * (warning ? 1.1 : 2.1)) % 1.18;
+      const x = travel * w - w * 0.09;
+      const y = seed.y * h + Math.sin(time * 1.2 + seed.y * 17) * h * 0.018;
+      const length = seed.length * w;
+      const endX = x + Math.cos(seed.slope) * length;
+      const endY = y + Math.sin(seed.slope) * length;
+      const fade = Math.sin(Math.min(1, travel / 0.12) * Math.PI * 0.5) * (1 - Math.min(1, travel / 1.12) * 0.35);
+      const alpha = seed.alpha * strength * fade * (warning ? 0.5 : 0.8);
+
+      const streak = ctx.createLinearGradient(x, y, endX, endY);
+      streak.addColorStop(0, `rgba(${color}, 0)`);
+      streak.addColorStop(0.45, `rgba(${color}, ${alpha})`);
+      streak.addColorStop(1, `rgba(${color}, 0)`);
+      ctx.strokeStyle = streak;
+      ctx.lineWidth = seed.width * (warning ? 0.9 : 1.25);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+    }
+
+    if (!warning) {
+      const pulse = 0.5 + 0.5 * Math.sin(time * 3.1);
+      const edge = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.28, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+      edge.addColorStop(0, "rgba(0, 0, 0, 0)");
+      edge.addColorStop(0.72, "rgba(20, 72, 64, 0.07)");
+      edge.addColorStop(1, `rgba(64, 140, 126, ${0.05 + pulse * 0.04})`);
+      ctx.fillStyle = edge;
+      ctx.fillRect(0, 0, w, h);
+    }
     ctx.restore();
   }
 
