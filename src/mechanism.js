@@ -1,4 +1,14 @@
-import { clamp, deepFreeze, moveTowards, signOrZero, wrapAngle } from "./utils.js";
+import {
+  angleDelta,
+  circularDelta,
+  clamp,
+  deepFreeze,
+  moveTowards,
+  signOrZero,
+  TAU,
+  wrap01,
+  wrapAngle
+} from "./utils.js";
 
 /*
   The mechanism is intentionally DOM-free so the physics can be simulated in
@@ -13,6 +23,10 @@ export const PHYSICS = deepFreeze({
   flywheelDrag: 0.42,
   flywheelCoulomb: 0.65,
   brakeTorque: 34,
+  ringFollow: 3.4,
+  ringBrakeTorque: 24,
+  ringMaxOmega: 10,
+  neighborCoupling: 0.6,
   substep: 1 / 120
 });
 
@@ -31,9 +45,157 @@ export class Mechanism {
       inputTorque: 0,
       braking: false
     };
+
+    this.rings = this.level.rings.map((ring, index) => ({
+      index,
+      id: ring.id,
+      label: ring.label,
+      name: ring.name,
+      color: ring.color,
+      glow: ring.glow,
+      driveRatio: ring.driveRatio,
+      friction: ring.friction,
+      coulomb: ring.coulomb,
+      theta: wrapAngle(ring.startAngle),
+      omega: 0,
+      sealed: false,
+      precision: 0,
+      transferPulse: 0
+    }));
+
+    this.locks = this.level.locks.map((lock) => ({
+      ...lock,
+      sealed: false,
+      precision: 0,
+      sealPulse: 0
+    }));
+
     this.selectedIndex = 0;
     this.stall = 0;
     this.lastEvents = [];
+  }
+
+  get selectedRing() {
+    return this.rings[this.selectedIndex] ?? null;
+  }
+
+  get sealedCount() {
+    return this.locks.filter((lock) => lock.sealed).length;
+  }
+
+  get allSealed() {
+    return this.locks.every((lock) => lock.sealed);
+  }
+
+  get averageRingSpeed() {
+    if (this.rings.length === 0) return 0;
+    return this.rings.reduce((total, ring) => total + Math.abs(ring.omega), 0) / this.rings.length;
+  }
+
+  selectRing(index) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.rings.length) return false;
+    this.selectedIndex = index;
+    return true;
+  }
+
+  getLock(ringIndex) {
+    return this.locks.find((lock) => lock.ringIndex === ringIndex) ?? null;
+  }
+
+  // Position of a ring's dark absorption line across the spectral band, 0..1.
+  getLinePosition(ringIndex = this.selectedIndex) {
+    const ring = this.rings[ringIndex];
+    return ring ? wrap01(ring.theta / TAU) : 0;
+  }
+
+  getAlignment(ringIndex = this.selectedIndex) {
+    const ring = this.rings[ringIndex];
+    if (!ring) return null;
+    const lock = this.getLock(ringIndex);
+    if (!lock) return null;
+
+    const position = this.getLinePosition(ringIndex);
+    const delta = circularDelta(position, lock.target);
+    const distance = Math.abs(delta);
+    const tolerance = lock.tolerance;
+
+    return {
+      ring,
+      lock,
+      position,
+      delta,
+      distance,
+      tolerance,
+      inside: distance <= tolerance,
+      slack: clamp(1 - distance / tolerance, 0, 1),
+      sealed: lock.sealed
+    };
+  }
+
+  tryLatch(ringIndex = this.selectedIndex) {
+    const ring = this.rings[ringIndex];
+    const alignment = this.getAlignment(ringIndex);
+    if (!ring || !alignment) {
+      return { ok: false, reason: "missing" };
+    }
+    if (ring.sealed) {
+      return { ok: false, reason: "sealed", ring, alignment };
+    }
+    if (!alignment.inside) {
+      return {
+        ok: false,
+        reason: "misaligned",
+        ring,
+        alignment,
+        direction: Math.sign(alignment.delta)
+      };
+    }
+
+    const carriedMomentum = ring.omega;
+    const precision = alignment.slack;
+
+    // Snap only by the small residual error so the gear wheel does not visibly jump.
+    ring.theta = wrapAngle(ring.theta + angleDelta(ring.theta, alignment.lock.target * TAU));
+    ring.omega = 0;
+    ring.sealed = true;
+    ring.precision = precision;
+
+    alignment.lock.sealed = true;
+    alignment.lock.precision = precision;
+    alignment.lock.sealPulse = 1;
+
+    // The latch stops this shaft; the mesh passes a small share of its momentum
+    // into the neighbouring wheels. This is visible as a belt pulse in the scene.
+    for (const neighbourIndex of [ringIndex - 1, ringIndex + 1]) {
+      const neighbour = this.rings[neighbourIndex];
+      if (!neighbour || neighbour.sealed) continue;
+      neighbour.omega += carriedMomentum * 0.12;
+      neighbour.transferPulse = Math.min(1, Math.abs(carriedMomentum) * 0.35 + 0.25);
+    }
+
+    this.lastEvents.push({
+      type: "latch",
+      ringIndex,
+      lock: alignment.lock,
+      precision,
+      distance: alignment.distance
+    });
+
+    return {
+      ok: true,
+      reason: "sealed",
+      ring,
+      lock: alignment.lock,
+      alignment,
+      precision,
+      distance: alignment.distance,
+      tolerance: alignment.tolerance
+    };
+  }
+
+  distanceToTarget(ringIndex = this.selectedIndex) {
+    const alignment = this.getAlignment(ringIndex);
+    return alignment ? alignment.distance : Infinity;
   }
 
   get flywheelOmega() {
@@ -69,6 +231,7 @@ export class Mechanism {
     while (remaining > 0) {
       const step = Math.min(PHYSICS.substep, remaining);
       this.stepFlywheel(step, crank, brake, gustInputScale);
+      this.stepRings(step, brake);
       this.elapsed += step;
       remaining -= step;
     }
@@ -87,5 +250,42 @@ export class Mechanism {
     fly.omega = moveTowards(fly.omega, 0, friction);
     fly.omega = clamp(fly.omega, -PHYSICS.maxOmega, PHYSICS.maxOmega);
     fly.angle = wrapAngle(fly.angle + fly.omega * dt);
+  }
+
+  stepRings(dt, brake) {
+    for (const ring of this.rings) {
+      if (ring.sealed) {
+        ring.omega = 0;
+        continue;
+      }
+
+      const targetOmega = this.flywheel.omega * ring.driveRatio;
+      ring.omega += (targetOmega - ring.omega) * PHYSICS.ringFollow * dt;
+
+      if (brake) {
+        ring.omega = moveTowards(ring.omega, 0, PHYSICS.ringBrakeTorque * dt);
+      }
+
+      const friction = (ring.friction * Math.abs(ring.omega) + ring.coulomb) * dt;
+      ring.omega = moveTowards(ring.omega, 0, friction);
+      ring.omega = clamp(ring.omega, -PHYSICS.ringMaxOmega, PHYSICS.ringMaxOmega);
+      ring.theta = wrapAngle(ring.theta + ring.omega * dt);
+      ring.transferPulse = Math.max(0, ring.transferPulse - dt * 2.2);
+    }
+
+    // Neighbouring gear wheels trade angular momentum through the mesh.
+    for (let index = 0; index < this.rings.length - 1; index += 1) {
+      const left = this.rings[index];
+      const right = this.rings[index + 1];
+      if (left.sealed || right.sealed) continue;
+
+      const exchange = (left.omega - right.omega) * PHYSICS.neighborCoupling * dt;
+      if (Math.abs(exchange) < 1e-6) continue;
+      left.omega -= exchange;
+      right.omega += exchange;
+      const pulse = clamp(Math.abs(exchange) * 14, 0, 1);
+      left.transferPulse = Math.max(left.transferPulse, pulse);
+      right.transferPulse = Math.max(right.transferPulse, pulse);
+    }
   }
 }
