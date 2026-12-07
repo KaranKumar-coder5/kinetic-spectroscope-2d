@@ -1,0 +1,63 @@
+:root {
+  color-scheme: dark;
+  --ink: #07100f;
+  --deep: #0b1715;
+  --panel: #11201d;
+  --brass: #c9a15f;
+  --brass-bright: #f2d79d;
+  --cream: #f3e8d2;
+  --muted: #90a49b;
+  --teal: #57d7c8;
+  --gold: #e8b45a;
+  --danger: #e06b5b;
+  --serif: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --sans: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: radial-gradient(120% 100% at 50% 0%, #142624 0%, var(--ink) 62%, #030807 100%);
+  color: var(--cream);
+  font-family: var(--sans);
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
+.loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 1rem;
+  text-align: center;
+  background: var(--ink);
+  z-index: 100;
+}
+
+.loading-mark {
+  font-family: var(--serif);
+  font-size: clamp(3rem, 8vw, 6rem);
+  letter-spacing: 0.22em;
+  color: var(--brass-bright);
+}
+
+.loading p {
+  color: var(--muted);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-size: 0.72rem;
+}
+
+.noscript {
+  color: var(--cream);
+  padding: 2rem;
+  font-family: var(--sans);
+}

@@ -1,0 +1,19 @@
+{
+  "name": "g0848-kinetic-spectroscope",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A momentum-crank spectroscope stealth puzzle built with HTML5 Canvas and vanilla JavaScript.",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test tests/"
+  },
+  "keywords": [
+    "game",
+    "html5-canvas",
+    "puzzle",
+    "steampunk",
+    "spectroscope"
+  ],
+  "license": "UNLICENSED"
+}
