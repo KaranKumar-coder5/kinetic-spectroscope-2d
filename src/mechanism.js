@@ -2,6 +2,7 @@ import {
   angleDelta,
   circularDelta,
   clamp,
+  clamp01,
   deepFreeze,
   moveTowards,
   signOrZero,
@@ -27,6 +28,8 @@ export const PHYSICS = deepFreeze({
   ringBrakeTorque: 24,
   ringMaxOmega: 10,
   neighborCoupling: 0.6,
+  stallOmega: 0.9,
+  stallRingSpeed: 0.12,
   substep: 1 / 120
 });
 
@@ -72,7 +75,19 @@ export class Mechanism {
 
     this.selectedIndex = 0;
     this.stall = 0;
+    this.gustActive = false;
     this.lastEvents = [];
+  }
+
+  get isStalled() {
+    return this.stall >= 1;
+  }
+
+  get isMechanismIdle() {
+    return (
+      Math.abs(this.flywheel.omega) < PHYSICS.stallOmega &&
+      this.averageRingSpeed < PHYSICS.stallRingSpeed
+    );
   }
 
   get selectedRing() {
@@ -225,19 +240,22 @@ export class Mechanism {
       : 1;
 
     this.lastEvents = [];
+    this.gustActive = gustActive;
     this.flywheel.braking = brake;
     this.flywheel.inputTorque = brake ? 0 : crank;
 
     while (remaining > 0) {
       const step = Math.min(PHYSICS.substep, remaining);
-      this.stepFlywheel(step, crank, brake, gustInputScale);
-      this.stepRings(step, brake);
+      this.stepFlywheel(step, crank, brake, gustInputScale, gustActive);
+      this.stepRings(step, brake, gustActive);
       this.elapsed += step;
       remaining -= step;
     }
+
+    this.stepStall(Math.min(dt, 0.25), gustActive);
   }
 
-  stepFlywheel(dt, crank, brake, gustInputScale) {
+  stepFlywheel(dt, crank, brake, gustInputScale, gustActive) {
     const fly = this.flywheel;
 
     if (brake) {
@@ -248,11 +266,17 @@ export class Mechanism {
 
     const friction = (PHYSICS.flywheelDrag * Math.abs(fly.omega) + PHYSICS.flywheelCoulomb) * dt;
     fly.omega = moveTowards(fly.omega, 0, friction);
+
+    if (gustActive) {
+      const drain = Math.max(0, this.level.gust?.drain ?? 2);
+      fly.omega *= Math.exp(-drain * dt);
+    }
+
     fly.omega = clamp(fly.omega, -PHYSICS.maxOmega, PHYSICS.maxOmega);
     fly.angle = wrapAngle(fly.angle + fly.omega * dt);
   }
 
-  stepRings(dt, brake) {
+  stepRings(dt, brake, gustActive) {
     for (const ring of this.rings) {
       if (ring.sealed) {
         ring.omega = 0;
@@ -268,6 +292,12 @@ export class Mechanism {
 
       const friction = (ring.friction * Math.abs(ring.omega) + ring.coulomb) * dt;
       ring.omega = moveTowards(ring.omega, 0, friction);
+
+      if (gustActive) {
+        const ringDrain = Math.max(0, this.level.gust?.ringDrain ?? 1);
+        ring.omega *= Math.exp(-ringDrain * dt);
+      }
+
       ring.omega = clamp(ring.omega, -PHYSICS.ringMaxOmega, PHYSICS.ringMaxOmega);
       ring.theta = wrapAngle(ring.theta + ring.omega * dt);
       ring.transferPulse = Math.max(0, ring.transferPulse - dt * 2.2);
@@ -286,6 +316,24 @@ export class Mechanism {
       const pulse = clamp(Math.abs(exchange) * 14, 0, 1);
       left.transferPulse = Math.max(left.transferPulse, pulse);
       right.transferPulse = Math.max(right.transferPulse, pulse);
+    }
+  }
+
+  stepStall(dt, gustActive) {
+    if (this.allSealed) {
+      this.stall = Math.max(0, this.stall - dt * 0.8);
+      return;
+    }
+
+    // The wind owns this failure mode: a lull freezes the risk meter so the
+    // player is never punished for a loss of momentum they were warned about.
+    if (gustActive) return;
+
+    if (this.isMechanismIdle) {
+      const grace = Math.max(3, Number(this.level.stallGrace) || 12);
+      this.stall = clamp01(this.stall + dt / grace);
+    } else {
+      this.stall = Math.max(0, this.stall - dt * 0.24);
     }
   }
 }
