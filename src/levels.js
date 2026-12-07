@@ -73,7 +73,7 @@ export const LEVELS = deepFreeze([
     ],
     gust: {
       enabled: true,
-      initialCalm: 26,
+      initialCalm: 18,
       warn: 5,
       lull: 3.2,
       calm: 18,
