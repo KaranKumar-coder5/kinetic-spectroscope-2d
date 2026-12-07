@@ -10,12 +10,170 @@
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
-  <div id="app" class="app" data-screen="title">
+  <div id="app" class="app" data-screen="boot">
     <div class="loading" id="boot-screen">
       <div class="loading-mark" aria-hidden="true">G0848</div>
       <p>Winding the instrument…</p>
     </div>
+
+    <div class="atmosphere" aria-hidden="true">
+      <span class="atmosphere-glow"></span>
+      <span class="atmosphere-grid"></span>
+    </div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-code">G0848</span>
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="brand-copy">
+          <span class="brand-name">Kinetic Spectroscope</span>
+          <span class="brand-sub" id="level-label">Windward Calibration</span>
+        </span>
+      </div>
+
+      <div class="topbar-stats" aria-label="Run status">
+        <div class="stat">
+          <span class="stat-label">Score</span>
+          <strong class="stat-value" id="score-value">0</strong>
+        </div>
+        <div class="stat stat-timer" id="timer-stat">
+          <span class="stat-label">Stage</span>
+          <strong class="stat-value" id="timer-value">--:--</strong>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="icon-btn" id="btn-help" type="button" title="Field manual (H)" aria-label="Open field manual">
+          <span aria-hidden="true">?</span>
+        </button>
+        <button class="icon-btn" id="btn-sound" type="button" title="Toggle sound (M)" aria-label="Toggle sound" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M4 9h3.2L12 5v14L7.2 15H4z" fill="currentColor" />
+            <path class="sound-wave" d="M15 8.6a5 5 0 0 1 0 6.8M17.8 6a8.6 8.6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <path class="sound-mute" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button class="icon-btn" id="btn-pause" type="button" title="Pause (P)" aria-label="Pause game">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="hud-strip" aria-label="Instrument telemetry">
+      <article class="hud-card hud-momentum">
+        <header class="hud-head">
+          <span class="hud-kicker">Momentum</span>
+          <span class="hud-tag" id="momentum-state">STILL</span>
+        </header>
+        <div class="momentum-row">
+          <div class="momentum-track" id="momentum-meter" role="meter" aria-label="Flywheel momentum" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="momentum-fill" id="momentum-fill"></span>
+            <span class="momentum-notches" aria-hidden="true"></span>
+            <span class="momentum-needle" id="momentum-needle" aria-hidden="true"></span>
+          </div>
+          <span class="momentum-value" id="momentum-value">0</span>
+        </div>
+        <div class="stall-row">
+          <span class="stall-label">Stall risk</span>
+          <span class="stall-track" id="stall-meter" role="meter" aria-label="Stall risk" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="stall-fill" id="stall-fill"></span>
+          </span>
+        </div>
+      </article>
+
+      <article class="hud-card hud-wind" id="wind-card">
+        <header class="hud-head">
+          <span class="hud-kicker">Windward</span>
+          <span class="hud-tag" id="wind-phase">CALM</span>
+        </header>
+        <p class="wind-readout" id="wind-readout">Gusts are calm</p>
+        <div class="wind-pips" id="wind-pips" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+      </article>
+
+      <article class="hud-card hud-objectives">
+        <header class="hud-head">
+          <span class="hud-kicker">Elemental Locks</span>
+          <span class="hud-tag" id="lock-count">0 / 1</span>
+        </header>
+        <div class="lock-chips" id="lock-chips"></div>
+      </article>
+
+      <article class="hud-card hud-ring">
+        <header class="hud-head">
+          <span class="hud-kicker">Selected Ring</span>
+          <span class="hud-tag" id="ring-selected">I</span>
+        </header>
+        <div class="ring-readout">
+          <span class="ring-stat">
+            <span>Line drift</span>
+            <strong id="ring-drift">—</strong>
+          </span>
+          <span class="ring-stat">
+            <span>Sweep</span>
+            <strong id="ring-speed">0.00</strong>
+          </span>
+        </div>
+      </article>
+    </section>
+
+    <main class="stage-shell">
+      <div class="stage" id="stage">
+        <canvas id="stage-canvas" aria-label="Kinetic spectroscope apparatus. Select a spectral ring and align its absorption line with the elemental lock."></canvas>
+
+        <div class="gust-ribbon" id="gust-ribbon" hidden>
+          <span class="gust-icon" aria-hidden="true"></span>
+          <span class="gust-copy" id="gust-copy">Gust approaching</span>
+          <span class="gust-timer" id="gust-timer"></span>
+        </div>
+
+        <div class="coach-card" id="coach-card" hidden>
+          <span class="coach-index" id="coach-index">01</span>
+          <p class="coach-copy" id="coach-copy"></p>
+        </div>
+
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+        <div class="touch-deck" id="touch-deck" aria-label="Touch controls">
+          <button type="button" class="touch-btn touch-crank" data-control="crank-left" aria-label="Crank counter-clockwise">
+            <span aria-hidden="true">↺</span>
+          </button>
+          <button type="button" class="touch-btn touch-brake" data-control="brake" aria-label="Apply brake">
+            <span class="touch-label">Brake</span>
+          </button>
+          <button type="button" class="touch-btn touch-latch" data-control="latch" aria-label="Latch selected ring">
+            <span class="touch-label">Latch</span>
+          </button>
+          <button type="button" class="touch-btn touch-crank" data-control="crank-right" aria-label="Crank clockwise">
+            <span aria-hidden="true">↻</span>
+          </button>
+        </div>
+
+        <div class="overlay" id="overlay" hidden>
+          <div class="overlay-panel" id="overlay-panel" role="dialog" aria-modal="true" aria-labelledby="overlay-title"></div>
+        </div>
+
+        <div class="stage-vignette" aria-hidden="true"></div>
+        <div class="stage-flash" id="stage-flash" aria-hidden="true"></div>
+      </div>
+    </main>
+
+    <footer class="keybar">
+      <span class="keybar-title">Instrument Controls</span>
+      <span class="key-hint"><kbd>A</kbd><kbd>D</kbd><span>crank flywheel</span></span>
+      <span class="key-hint"><kbd>S</kbd><span>brake</span></span>
+      <span class="key-hint"><kbd>Space</kbd><kbd>E</kbd><span>latch line</span></span>
+      <span class="key-hint"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>select ring</span></span>
+      <span class="key-hint key-hint-mouse"><span class="mouse-mark" aria-hidden="true"></span><span>click ring / drag crank</span></span>
+      <span class="keybar-note">Stealth rule — seal the locks between gusts.</span>
+    </footer>
+
+    <div class="sr-only" id="live-region" aria-live="polite"></div>
   </div>
+
   <noscript>
     <p class="noscript">G0848 requires JavaScript to run the spectroscope.</p>
   </noscript>
